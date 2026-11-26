@@ -997,6 +997,16 @@ code {
   font-size: 1.6rem;
   margin: 0 0 1.1rem;
 }
+.badges {
+  margin: 0 0 2rem;
+}
+.badges a {
+  display: inline-block;
+  line-height: 0;
+}
+.badges img {
+  display: block;
+}
 .page-head {
   padding: 2rem 0 0.5rem;
 }

@@ -181,5 +181,17 @@ const features = [
       <h2>Start sharing in under a minute</h2>
       <RouterLink to="/register" class="btn primary large">Create your free account</RouterLink>
     </section>
+
+    <p class="center badges">
+      <a href="https://serverdex.io/server/io-github-stewartmckee-canvasbin?utm_source=badge">
+        <img
+          src="https://serverdex.io/brand/badge.svg"
+          alt="Canvasbin — listed on Serverdex"
+          width="123"
+          height="40"
+          loading="lazy"
+        />
+      </a>
+    </p>
   </div>
 </template>
