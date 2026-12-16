@@ -1,7 +1,10 @@
 <script setup>
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { resendVerification } from '../api.js'
-import { currentUser } from '../auth.js'
+import { connectingApp, currentUser } from '../auth.js'
+
+const route = useRoute()
 
 const state = ref('idle') // idle | sending | sent | error
 const error = ref('')
@@ -10,7 +13,8 @@ async function resend() {
   state.value = 'sending'
   error.value = ''
   try {
-    await resendVerification(currentUser.value.email)
+    // Mid-connect, the new link should also return to the consent screen.
+    await resendVerification(currentUser.value.email, connectingApp(route.query)?.next)
     state.value = 'sent'
   } catch (e) {
     error.value = e.message

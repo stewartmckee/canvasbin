@@ -129,8 +129,8 @@ func (s *Server) allowMail(w http.ResponseWriter, email string) bool {
 
 // sendVerification issues a fresh verification token and emails it. Failures are
 // logged (never including secrets) and returned.
-func (s *Server) sendVerification(r *http.Request, u *store.User) error {
-	link, err := s.issueVerifyLink(r.Context(), u.ID, s.baseURL(r))
+func (s *Server) sendVerification(r *http.Request, u *store.User, next string) error {
+	link, err := s.issueVerifyLinkNext(r.Context(), u.ID, s.baseURL(r), next)
 	if err != nil {
 		return err
 	}
@@ -161,12 +161,26 @@ func burnPasswordCheck(password string) {
 	auth.CheckPassword(dummyHash, password)
 }
 
+// connectNext returns next when it is the OAuth consent screen on this site,
+// so the verification link can return a new user to the app they were
+// connecting, and "" for anything else.
+func connectNext(next string) string {
+	if len(next) > 4096 || !strings.HasPrefix(next, "/oauth/authorize?") ||
+		strings.ContainsAny(next, "\\\r\n") {
+		return ""
+	}
+	return next
+}
+
 // ---- auth endpoints ----
 
 type credentials struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"display_name"`
+	// Next is where a verification email should return to: the OAuth consent
+	// screen when the account was made while connecting an AI app.
+	Next string `json:"next"`
 }
 
 func (s *Server) register(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +209,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	if err := s.sendVerification(r, u); err != nil {
+	if err := s.sendVerification(r, u, in.Next); err != nil {
 		slog.Error("send verification email", "err", err)
 	}
 	// Signed in straight away; creating pages waits for verification.
@@ -259,7 +273,7 @@ func (s *Server) resendVerification(w http.ResponseWriter, r *http.Request) {
 	}
 	// Same response whether or not the account exists.
 	if u, err := s.Store.GetUserByEmail(r.Context(), email); err == nil && !u.Verified() && !u.Disabled() {
-		if err := s.sendVerification(r, u); err != nil {
+		if err := s.sendVerification(r, u, in.Next); err != nil {
 			slog.Error("send verification email", "err", err)
 		}
 	}
@@ -329,9 +343,11 @@ func (s *Server) resetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// verify consumes an email-verification link, signs the user in and goes home.
+// verify consumes an email-verification link, signs the user in and goes home,
+// or back to the OAuth consent screen when the link carries one.
 func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
+	next := connectNext(r.URL.Query().Get("next"))
 	uid, err := s.Store.ConsumeEmailToken(r.Context(), store.PurposeVerify, auth.HashToken(token))
 	if err != nil {
 		if !errors.Is(err, store.ErrInvalidToken) {
@@ -368,7 +384,7 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !u.Verified() {
-		s.Analytics.Event("/verify", "email-verified", nil)
+		s.Analytics.Event("/verify", "email-verified", map[string]any{"connect": next != ""})
 		if s.Mailer != nil {
 			if err := s.Mailer.SendWelcome(ctx, u.Email, s.baseURL(r)); err != nil {
 				slog.Error("send welcome", "err", err)
@@ -378,6 +394,10 @@ func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
 	if err := s.startSession(w, r, u); err != nil {
 		slog.Error("start session", "err", err)
 		http.Redirect(w, r, "/?verify=ok", http.StatusSeeOther)
+		return
+	}
+	if next != "" {
+		http.Redirect(w, r, next, http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
