@@ -43,3 +43,24 @@ func TestDisabled(t *testing.T) {
 	var c *Client
 	c.Event("/", "x", nil)
 }
+
+func TestEventOmitsNilData(t *testing.T) {
+	got := make(chan map[string]any, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got <- body
+	}))
+	defer srv.Close()
+
+	New(srv.URL, "site-1", "https://example.com").Event("/verify", "email-verified", nil)
+	select {
+	case body := <-got:
+		p, _ := body["payload"].(map[string]any)
+		if _, ok := p["data"]; ok || p["name"] != "email-verified" {
+			t.Fatalf("payload = %v", p)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no event sent")
+	}
+}

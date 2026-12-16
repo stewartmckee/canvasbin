@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 
@@ -70,6 +71,12 @@ func (s *Server) sendVerificationNudges(ctx context.Context, minAge time.Duratio
 }
 
 func (s *Server) issueVerifyLink(ctx context.Context, userID int64, base string) (string, error) {
+	return s.issueVerifyLinkNext(ctx, userID, base, "")
+}
+
+// issueVerifyLinkNext is issueVerifyLink with a page to land on once verified,
+// such as the OAuth consent screen a new user was connecting from.
+func (s *Server) issueVerifyLinkNext(ctx context.Context, userID int64, base, next string) (string, error) {
 	token, err := auth.NewToken()
 	if err != nil {
 		return "", err
@@ -81,5 +88,9 @@ func (s *Server) issueVerifyLink(ctx context.Context, userID int64, base string)
 	if base == "" {
 		base = "https://canvasbin.dev"
 	}
-	return base + "/verify?token=" + token, nil
+	link := base + "/verify?token=" + token
+	if next = connectNext(next); next != "" {
+		link += "&next=" + url.QueryEscape(next)
+	}
+	return link, nil
 }

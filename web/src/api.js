@@ -53,7 +53,8 @@ export const getMe = () => request('GET', '/api/me')
 export const register = (body) => request('POST', '/api/register', body)
 export const login = (email, password) => request('POST', '/api/login', { email, password })
 export const logoutRequest = () => request('POST', '/api/logout')
-export const resendVerification = (email) => request('POST', '/api/resend-verification', { email })
+export const resendVerification = (email, next) =>
+  request('POST', '/api/resend-verification', { email, ...(next && { next }) })
 export const forgotPassword = (email) => request('POST', '/api/forgot-password', { email })
 export const resetPassword = (token, password) => request('POST', '/api/reset-password', { token, password })
 

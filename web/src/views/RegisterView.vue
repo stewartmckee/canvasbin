@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { register } from '../api.js'
-import { auth, continueAfterSignIn, safeNext } from '../auth.js'
+import { auth, connectingApp, continueAfterSignIn, safeNext } from '../auth.js'
 import { track } from '../analytics.js'
 import { site } from '../site.js'
 
@@ -11,7 +11,9 @@ const router = useRouter()
 const next = safeNext(route.query.next)
 const allowed = auth.signalProduct ? ['pro'] : ['pro', 'team']
 const plan = allowed.includes(route.query.plan) ? route.query.plan : ''
-const loginQuery = { ...(next !== '/' && { next }), ...(plan && { plan }) }
+// Set when an AI app (Claude, ChatGPT…) sent a visitor with no account here.
+const connect = plan ? null : connectingApp(route.query)
+const loginQuery = { ...(next !== '/' && { next }), ...(plan && { plan }), ...(connect?.app && { app: connect.app }) }
 const loginLink = { path: '/login', query: loginQuery }
 
 const displayName = ref('')
@@ -24,8 +26,14 @@ async function submit() {
   busy.value = true
   error.value = ''
   try {
-    auth.me = await register({ email: email.value, password: password.value, display_name: displayName.value })
-    track('signup', { plan: plan === 'pro' ? 'individual' : plan || 'free' })
+    auth.me = await register({
+      email: email.value,
+      password: password.value,
+      display_name: displayName.value,
+      // The verification email links back to the consent screen.
+      ...(connect && { next: connect.next }),
+    })
+    track('signup', { plan: plan === 'pro' ? 'individual' : plan || 'free', ...(connect && { source: 'connect' }) })
     if (plan) {
       try {
         if (await continueAfterSignIn(plan, router)) return
@@ -50,7 +58,37 @@ async function submit() {
 </script>
 
 <template>
-  <div class="panel auth-card">
+  <div v-if="connect" class="panel auth-card">
+    <h1>Connect {{ connect.label }} to Canvasbin</h1>
+    <p class="muted">
+      Create a free account so {{ connect.label }} can publish pages for you. It takes a minute, and you'll come
+      straight back to finish connecting.
+    </p>
+    <ol class="connect-steps">
+      <li>Create your free account</li>
+      <li>Confirm your email</li>
+      <li>Allow {{ connect.label }} to use Canvasbin</li>
+    </ol>
+    <p v-if="error" class="notice error">{{ error }}</p>
+    <form class="auth-form" @submit.prevent="submit">
+      <label>
+        Email
+        <input v-model="email" type="email" autocomplete="email" required autofocus />
+      </label>
+      <label>
+        Password
+        <input v-model="password" type="password" autocomplete="new-password" minlength="8" required />
+      </label>
+      <button class="btn primary" type="submit" :disabled="busy">
+        {{ busy ? 'Creating…' : 'Create free account' }}
+      </button>
+    </form>
+    <div class="connect-signin">
+      <span class="muted small">Already have a Canvasbin account?</span>
+      <RouterLink :to="loginLink" class="btn small">Sign in instead</RouterLink>
+    </div>
+  </div>
+  <div v-else class="panel auth-card">
     <h1>
       {{
         plan === 'pro'

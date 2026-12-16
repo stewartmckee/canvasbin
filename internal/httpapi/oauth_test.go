@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,6 +118,8 @@ func (f *oauthFlow) authorizeRedirect(query string) *url.URL {
 	return loc
 }
 
+var continueLink = regexp.MustCompile(`<a class="continue" href="([^"]+)"`)
+
 func (f *oauthFlow) post(form url.Values, withSession bool) *url.URL {
 	f.t.Helper()
 	req, _ := http.NewRequest("POST", f.e.srv.URL+"/oauth/authorize", strings.NewReader(form.Encode()))
@@ -128,11 +131,21 @@ func (f *oauthFlow) post(form url.Values, withSession bool) *url.URL {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther {
+	target := resp.Header.Get("Location")
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		// Approval shows a "You're connected" page that links back to the client.
+		m := continueLink.FindSubmatch(body)
+		if m == nil {
+			f.t.Fatalf("authorize POST: no continue link in %s", body)
+		}
+		target = html.UnescapeString(string(m[1]))
+	case resp.StatusCode != http.StatusSeeOther:
 		f.t.Fatalf("authorize POST: %d", resp.StatusCode)
 	}
-	loc, err := url.Parse(resp.Header.Get("Location"))
+	loc, err := url.Parse(target)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -222,7 +235,7 @@ func TestOAuthFlowEndToEnd(t *testing.T) {
 		t.Fatalf("registration: %v", reg)
 	}
 
-	// Not signed in: bounced to /login with next.
+	// Not signed in: bounced to signup with next and the app's name.
 	_, ch := pkcePair()
 	req, _ := http.NewRequest("GET", e.srv.URL+"/oauth/authorize?"+f.authorizeQuery(ch, ""), nil)
 	resp, err := anon.c.Do(req)
@@ -230,8 +243,9 @@ func TestOAuthFlowEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if loc := resp.Header.Get("Location"); resp.StatusCode != 302 || !strings.HasPrefix(loc, "/login?next=%2Foauth%2Fauthorize%3F") {
-		t.Fatalf("expected login redirect, got %d %q", resp.StatusCode, loc)
+	if loc := resp.Header.Get("Location"); resp.StatusCode != 302 || !strings.HasPrefix(loc, "/register?") ||
+		!strings.Contains(loc, "app=Test+Client") || !strings.Contains(loc, "next=%2Foauth%2Fauthorize%3F") {
+		t.Fatalf("expected signup redirect, got %d %q", resp.StatusCode, loc)
 	}
 
 	// Untrusted redirect_uri is never redirected to.
@@ -340,7 +354,7 @@ func TestOAuthFlowEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	anonWriteKey := legacy.WriteKey
-	if st, _, body := f.mcp(access, rpcCall("update_page", `{"key":"`+anonWriteKey+`","content":"<p>v2</p>"}`)); st != 200 || !strings.Contains(body, `"isError":true`) {
+	if st, _, body := f.mcp(access, rpcCall("update_page", `{"key":"`+anonWriteKey+`","content":"<p>v2</p>"}`)); st != 200 || !(strings.Contains(body, `"isError":true`) || strings.Contains(body, `unknown tool`)) {
 		t.Fatalf("removed update_page should fail and leave the page: %d %s", st, body)
 	}
 	if got, err := e.st.Get(context.Background(), anonWriteKey); err != nil || got.Content != "<p>anon</p>" {

@@ -2,11 +2,12 @@
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { login } from '../api.js'
-import { auth, continueAfterSignIn, safeNext } from '../auth.js'
+import { auth, connectingApp, continueAfterSignIn, safeNext } from '../auth.js'
 const route = useRoute()
 const router = useRouter()
 const allowed = auth.signalProduct ? ['pro'] : ['pro', 'team']
 const plan = allowed.includes(route.query.plan) ? route.query.plan : ''
+const connect = plan ? null : connectingApp(route.query)
 const email = ref('')
 const password = ref('')
 const busy = ref(false)
@@ -42,7 +43,7 @@ async function submit() {
 
 <template>
   <div class="panel auth-card">
-    <h1>Sign in</h1>
+    <h1>{{ connect ? `Sign in to connect ${connect.label}` : 'Sign in' }}</h1>
     <p v-if="plan === 'pro'" class="notice">Sign in to continue to Individual checkout.</p>
     <p v-else-if="plan === 'team'" class="notice">Sign in to set up your team.</p>
     <p v-if="route.query.reset" class="notice">Password updated. Sign in with your new password.</p>
@@ -60,8 +61,13 @@ async function submit() {
     </form>
     <p class="muted small">
       <RouterLink to="/forgot-password">Forgot password?</RouterLink> ·
-      <RouterLink :to="{ path: '/register', query: { ...(route.query.next && { next: route.query.next }), ...(plan && { plan }) } }">
-        Create an account
+      <RouterLink
+        :to="{
+          path: '/register',
+          query: { ...(route.query.next && { next: route.query.next }), ...(plan && { plan }), ...(connect?.app && { app: connect.app }) },
+        }"
+      >
+        {{ connect ? 'New here? Create a free account' : 'Create an account' }}
       </RouterLink>
     </p>
   </div>

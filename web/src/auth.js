@@ -76,6 +76,16 @@ export function safeNext(value) {
   return value
 }
 
+// connectingApp describes an OAuth connect flow in progress: an AI app sent
+// the visitor here to sign up or sign in before its consent screen. app is
+// display text from the redirect; the consent screen shows the real name.
+export function connectingApp(query) {
+  const next = safeNext(query.next)
+  if (!next.startsWith('/oauth/authorize?')) return null
+  const app = typeof query.app === 'string' ? query.app.trim().slice(0, 40) : ''
+  return { next, app, label: app || 'your AI assistant' }
+}
+
 // continueAfterSignIn carries on with the plan the visitor picked before signing
 // in: Stripe Checkout for Individual or Signal, team setup for Team. It returns false when
 // there's nothing to continue so the caller navigates as usual.

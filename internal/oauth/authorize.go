@@ -90,7 +90,13 @@ func (p *Provider) authorizeGet(w http.ResponseWriter, r *http.Request) {
 	}
 	u := p.SessionUser(r)
 	if u == nil {
-		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusFound)
+		// Most people arriving from an AI client have no account yet, so the
+		// connect flow opens on signup, with sign-in one click away.
+		q := url.Values{"next": {r.URL.RequestURI()}}
+		if name := connectAppName(req.Client.Name); name != "" {
+			q.Set("app", name)
+		}
+		http.Redirect(w, r, "/register?"+q.Encode(), http.StatusFound)
 		return
 	}
 	if !u.Verified() {
@@ -160,6 +166,16 @@ func (p *Provider) authorizePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.renderConnected(w, req, returnURL)
+}
+
+// connectAppName is the client name shown on the signup page ("Connect Claude
+// to Canvasbin"). It is display text only; consent shows the registered name.
+func connectAppName(name string) string {
+	name = strings.TrimSpace(name)
+	if r := []rune(name); len(r) > 40 {
+		return ""
+	}
+	return name
 }
 
 func (p *Provider) respondFailure(w http.ResponseWriter, r *http.Request, base string, f *authFailure) {

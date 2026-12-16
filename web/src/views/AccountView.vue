@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import McpConnect from '../components/McpConnect.vue'
 import { listConnections, openBillingPortal, revokeConnection, startCheckout } from '../api.js'
@@ -77,20 +77,38 @@ async function disconnect(app) {
 
 const fmtDate = (d) => new Date(d).toLocaleDateString()
 
+// While a new user is confirming their email mid-connect, watch for the
+// verification (usually clicked in another tab) and carry on to consent.
+let verifyPoll = null
+
 onMounted(() => {
   loadApps()
   const next = safeNext(route.query.next)
-  if (currentUser.value?.email_verified_at && next.startsWith('/oauth/')) {
+  if (!next.startsWith('/oauth/')) return
+  if (currentUser.value?.email_verified_at) {
     window.location.assign(next)
+    return
   }
+  verifyPoll = setInterval(async () => {
+    if (document.hidden) return
+    await loadMe()
+    if (currentUser.value?.email_verified_at) {
+      clearInterval(verifyPoll)
+      window.location.assign(next)
+    }
+  }, 4000)
 })
+
+onUnmounted(() => clearInterval(verifyPoll))
 </script>
 
 <template>
   <div class="account">
     <h1>Account</h1>
     <p v-if="route.query.connect === 'verify' && !currentUser.email_verified_at" class="notice">
-      Verify your email before connecting an assistant. Use <strong>Resend email</strong> in the banner above, then return to your assistant and try again.
+      One more step: we've emailed a link to <strong>{{ currentUser.email }}</strong>. Click it to confirm your email
+      and you'll go straight on to finish connecting. This page will also carry on by itself once you've confirmed.
+      Can't find it? Use <strong>Resend email</strong> in the banner above.
     </p>
     <p v-if="route.query.billing === 'success'" class="notice">Thanks! Your plan will update in a moment.</p>
     <p v-if="route.query.upgrade === 'failed'" class="notice error">

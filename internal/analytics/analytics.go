@@ -68,16 +68,17 @@ func (c *Client) Event(path, name string, data map[string]any) {
 	if c == nil {
 		return
 	}
-	body, err := json.Marshal(map[string]any{
-		"type": "event",
-		"payload": map[string]any{
-			"website":  c.website,
-			"hostname": c.hostname,
-			"url":      path,
-			"name":     name,
-			"data":     data,
-		},
-	})
+	payload := map[string]any{
+		"website":  c.website,
+		"hostname": c.hostname,
+		"url":      path,
+		"name":     name,
+	}
+	// Umami records "data": null as an empty property set; leave it out instead.
+	if len(data) > 0 {
+		payload["data"] = data
+	}
+	body, err := json.Marshal(map[string]any{"type": "event", "payload": payload})
 	if err != nil {
 		return
 	}
